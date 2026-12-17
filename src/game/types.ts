@@ -6,9 +6,7 @@ export type SheepColor =
   | 'sky'     // 4: 天空蓝
   | 'red';    // 5: 新春红
 
-export type Direction = 'up' | 'down' | 'left' | 'right';
-
-export type PropType = 'expand' | 'urgent_basket' | 'wind' | 'pack';
+export type LassoState = 'SWINGING' | 'EXTENDING' | 'RETRACTING';
 
 export const SHEEP_COLORS: SheepColor[] = [
   'cream',
@@ -33,17 +31,16 @@ export const COLOR_META: Record<
 
 export interface SheepEntity {
   id: number;
-  row: number;
-  col: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  speed: number;
   color: SheepColor;
-  dir: Direction;
-  sleeping: boolean;
+  radius: number;
   removed: boolean;
-  // 动画状态
-  shakeTimer: number;
-  wakeTimer: number;
-  scaleX: number;
-  scaleY: number;
+  turnTimer: number;
+  hopPhase: number;
 }
 
 export interface BasketSlot {
@@ -51,7 +48,6 @@ export interface BasketSlot {
   color: SheepColor;
   count: number;
   target: number; // 默认 3
-  isTemporary?: boolean;
   bounceTimer: number;
 }
 
@@ -71,17 +67,11 @@ export interface FlyingYarn {
   targetIndex: number;
 }
 
-export interface RunningSheepAnim {
-  color: SheepColor;
+export interface NakedSheepExit {
   x: number;
   y: number;
-  phase: 'to_arch' | 'sheared_exit';
+  vx: number;
   t: number;
-  startX: number;
-  startY: number;
-  archX: number;
-  archY: number;
-  shearedTriggered: boolean;
 }
 
 export interface Particle {
