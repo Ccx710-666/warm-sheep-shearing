@@ -12,6 +12,8 @@ export interface LoadedAssets {
   items: OffscreenCanvasLike[];
   // 4 张底部道具：0扩建草坪+1, 1加急编织篮, 2魔法吹风机, 3紧急打包/复活
   props: OffscreenCanvasLike[];
+  // 3 张牧羊小人：0待机甩圈(IDLE), 1前倾丢圈(THROWING), 2双手后仰拉绳(PULLING)
+  shepherd: OffscreenCanvasLike[];
 }
 
 export class AssetLoader {
@@ -22,10 +24,11 @@ export class AssetLoader {
   }
 
   public async loadAll(): Promise<LoadedAssets> {
-    const [sheepImg, itemsImg, propsImg] = await Promise.all([
+    const [sheepImg, itemsImg, propsImg, shepherdImg] = await Promise.all([
       this.platform.loadImage('./assets/sprites_sheep.png'),
       this.platform.loadImage('./assets/sprites_items.png'),
-      this.platform.loadImage('./assets/sprites_props.png')
+      this.platform.loadImage('./assets/sprites_props.png'),
+      this.platform.loadImage('./assets/sprites_shepherd.png')
     ]);
 
     const sheep = sheepImg
@@ -40,7 +43,11 @@ export class AssetLoader {
       ? this.sliceAndChromaKey(propsImg, 1, 4)
       : this.buildFallbackProps();
 
-    return { sheep, items, props };
+    const shepherd = shepherdImg
+      ? this.sliceAndChromaKey(shepherdImg, 1, 3)
+      : this.buildFallbackShepherd();
+
+    return { sheep, items, props, shepherd };
   }
 
   /**
@@ -313,6 +320,82 @@ export class AssetLoader {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(label, 48, 50);
+      return c;
+    });
+  }
+
+  private buildFallbackShepherd(): OffscreenCanvasLike[] {
+    // 0: IDLE, 1: THROWING, 2: PULLING
+    return [0, 1, 2].map((pose) => {
+      const c = this.platform.createOffscreenCanvas(128, 128);
+      const ctx = c.getContext('2d')!;
+      ctx.save();
+      ctx.translate(64, 72);
+      if (pose === 1) ctx.rotate(0.14);
+      if (pose === 2) ctx.rotate(-0.18);
+
+      // 身体（温暖背带裤）
+      ctx.fillStyle = '#E89B6C';
+      ctx.strokeStyle = '#6E421D';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.roundRect(-18, -6, 36, 38, 12);
+      ctx.fill();
+      ctx.stroke();
+
+      // 头部
+      ctx.fillStyle = '#FFE3C8';
+      ctx.beginPath();
+      ctx.arc(0, -22, 18, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // 草帽
+      ctx.fillStyle = '#F7D07A';
+      ctx.beginPath();
+      ctx.ellipse(0, -34, 24, 7, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, -36, 13, Math.PI, 0);
+      ctx.fill();
+      ctx.stroke();
+
+      // 眼睛
+      ctx.fillStyle = '#4A3328';
+      ctx.beginPath();
+      ctx.arc(-6, -21, 2.5, 0, Math.PI * 2);
+      ctx.arc(6, -21, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 手臂与绳圈姿态
+      ctx.strokeStyle = '#6E421D';
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      if (pose === 0) {
+        ctx.beginPath();
+        ctx.moveTo(16, 2);
+        ctx.lineTo(28, -18);
+        ctx.stroke();
+        ctx.strokeStyle = '#C9965B';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.ellipse(26, -28, 14, 7, -0.2, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (pose === 1) {
+        ctx.beginPath();
+        ctx.moveTo(16, 0);
+        ctx.lineTo(34, -8);
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        ctx.moveTo(-16, 4);
+        ctx.lineTo(-30, -4);
+        ctx.moveTo(16, 4);
+        ctx.lineTo(30, -4);
+        ctx.stroke();
+      }
+      ctx.restore();
       return c;
     });
   }

@@ -7,11 +7,11 @@ import {
   type BasketSlot,
   type FlyingYarn,
   type GameScreen,
-  type LassoState,
   type NakedSheepExit,
   type Particle,
   type SheepColor,
   type SheepEntity,
+  type ShepherdState,
   type ToastMessage
 } from './types';
 
@@ -31,14 +31,14 @@ export class WarmSheepGame {
   private tray: Array<SheepColor | null> = [null, null, null, null, null];
   private trayExpanded = false;
 
-  // 绳圈状态机
-  private readonly launcherPos = { x: 187.5, y: 735 };
-  private lassoState: LassoState = 'SWINGING';
-  private lassoAngle = 0; // 弧度，0 为正上方
-  private lassoDir = 1;
-  private lassoLength = 42;
-  private readonly baseLassoLength = 42;
+  // 牧羊小人 & 指哪打哪绳圈状态机
+  private readonly shepherdPos = { x: 187.5, y: 735 };
+  private shepherdState: ShepherdState = 'IDLE';
+  private shepherdFacing: 1 | -1 = 1;
+  private lassoDirVec = { dx: 0, dy: -1 };
+  private lassoLength = 0;
   private caughtSheep: SheepEntity | null = null;
+  private dashEventTimer = 3.5;
 
   private nakedExits: NakedSheepExit[] = [];
   private flyingYarns: FlyingYarn[] = [];
@@ -91,11 +91,11 @@ export class WarmSheepGame {
     }
     this.tray = [null, null, null, null, null];
     this.trayExpanded = false;
-    this.lassoState = 'SWINGING';
-    this.lassoAngle = 0;
-    this.lassoDir = 1;
-    this.lassoLength = this.baseLassoLength;
+    this.shepherdState = 'IDLE';
+    this.shepherdFacing = 1;
+    this.lassoLength = 0;
     this.caughtSheep = null;
+    this.dashEventTimer = 3.5;
     this.nakedExits = [];
     this.flyingYarns = [];
     this.particles = [];
@@ -148,11 +148,52 @@ export class WarmSheepGame {
     const minY = PASTURE_BOUNDS.y + 24;
     const maxY = PASTURE_BOUNDS.y + PASTURE_BOUNDS.h - 24;
 
-    for (const s of this.levelConfig.sheep) {
-      if (s.removed) continue;
-      s.hopPhase += dt * (4 + s.speed * 0.06);
-      s.x += s.vx * dt;
-      s.y += s.vy * dt;
+    const activeSheep = this.levelConfig.sheep.filter((s) => !s.removed);
+    const totalCount = this.levelConfig.sheep.length;
+    // 场上羊越少，剩余羊移动略微加快
+    const scarcityBoost = this.currentLevel === 2 ? 1 + (1 - activeSheep.length / totalCount) * 0.35 : 1;
+    const basketColors = new Set(this.baskets.map((b) => b.color));
+
+    // 第 2 关：每隔 3~5 秒触发 1~2 只前排杂色羊短促“小跑加速”
+    if (this.currentLevel === 2) {
+      this.dashEventTimer -= dt;
+      if (this.dashEventTimer <= 0) {
+        this.dashEventTimer = 3 + Math.random() * 2;
+        const frontDistractors = activeSheep.filter(
+          (s) => !basketColors.has(s.color) && s.y > PASTURE_BOUNDS.y + PASTURE_BOUNDS.h * 0.45
+        );
+        const count = Math.min(frontDistractors.length, 1 + Math.floor(Math.random() * 2));
+        for (let i = 0; i < count; i++) {
+          const pick = frontDistractors[Math.floor(Math.random() * frontDistractors.length)];
+          if (pick) pick.dashTimer = 1.2;
+        }
+      }
+    }
+
+    for (const s of activeSheep) {
+      let speedMul = scarcityBoost;
+      if (s.dashTimer > 0) {
+        s.dashTimer = Math.max(0, s.dashTimer - dt);
+        speedMul *= 1.6;
+        if (Math.random() < 0.35) {
+          this.particles.push({
+            x: s.x,
+            y: s.y + 16,
+            vx: -s.vx * 0.2 + (Math.random() - 0.5) * 20,
+            vy: -10 - Math.random() * 15,
+            size: 3 + Math.random() * 2,
+            color: '#E6D8C3',
+            alpha: 0.7,
+            life: 0,
+            maxLife: 0.35,
+            gravity: 20
+          });
+        }
+      }
+
+      s.hopPhase += dt * (4 + s.speed * 0.06 * speedMul);
+      s.x += s.vx * speedMul * dt;
+      s.y += s.vy * speedMul * dt;
 
       if (s.x < minX) {
         s.x = minX;
@@ -162,17 +203,28 @@ export class WarmSheepGame {
         s.vx = -Math.abs(s.vx);
       }
 
-      if (s.y < minY) {
-        s.y = minY;
+      // 第 2 关分层巡逻：目标羊倾向中后排，杂色羊倾向集结在前排通道
+      let zoneMinY = minY;
+      let zoneMaxY = maxY;
+      if (this.currentLevel === 2) {
+        if (basketColors.has(s.color)) {
+          zoneMaxY = PASTURE_BOUNDS.y + PASTURE_BOUNDS.h * 0.6;
+        } else {
+          zoneMinY = PASTURE_BOUNDS.y + PASTURE_BOUNDS.h * 0.48;
+        }
+      }
+
+      if (s.y < zoneMinY) {
+        s.y = zoneMinY;
         s.vy = Math.abs(s.vy);
-      } else if (s.y > maxY) {
-        s.y = maxY;
+      } else if (s.y > zoneMaxY) {
+        s.y = zoneMaxY;
         s.vy = -Math.abs(s.vy);
       }
 
       s.turnTimer -= dt;
       if (s.turnTimer <= 0) {
-        s.turnTimer = 1.6 + Math.random() * 2.6;
+        s.turnTimer = 1.6 + Math.random() * 2.4;
         const delta = (Math.random() - 0.5) * 1.1;
         const curAngle = Math.atan2(s.vy, s.vx) + delta;
         s.vx = Math.cos(curAngle) * s.speed;
@@ -182,61 +234,49 @@ export class WarmSheepGame {
   }
 
   private updateLasso(dt: number): void {
-    const maxAngle = (65 * Math.PI) / 180;
-
-    if (this.lassoState === 'SWINGING') {
-      this.lassoAngle += this.lassoDir * this.levelConfig.swingSpeed * dt;
-      if (this.lassoAngle >= maxAngle) {
-        this.lassoAngle = maxAngle;
-        this.lassoDir = -1;
-      } else if (this.lassoAngle <= -maxAngle) {
-        this.lassoAngle = -maxAngle;
-        this.lassoDir = 1;
-      }
-      return;
-    }
+    if (this.shepherdState === 'IDLE') return;
 
     const tip = this.getLassoTip();
 
-    if (this.lassoState === 'EXTENDING') {
-      const extendSpeed = 720;
-      this.lassoLength += extendSpeed * dt;
+    if (this.shepherdState === 'THROWING') {
+      const throwSpeed = 680;
+      this.lassoLength += throwSpeed * dt;
       const newTip = this.getLassoTip();
 
-      // 检测套索头部与牧场内小羊的圆形碰撞
+      // 飞行路径碰撞：套中第一只羊
       for (const s of this.levelConfig.sheep) {
         if (s.removed) continue;
-        if (Math.hypot(newTip.x - s.x, newTip.y - s.y) <= s.radius + 10) {
+        if (Math.hypot(newTip.x - s.x, newTip.y - s.y) <= s.radius + 11) {
           s.removed = true;
           this.caughtSheep = s;
-          this.lassoState = 'RETRACTING';
+          this.shepherdState = 'PULLING';
           this.platform.playSfx('click');
           return;
         }
       }
 
-      // 碰到牧场顶部或左右边界未套中
+      // 飞出牧场边界仍未碰到羊 -> 快速空绳收回
       if (
         newTip.y <= PASTURE_BOUNDS.y ||
         newTip.x <= PASTURE_BOUNDS.x ||
         newTip.x >= PASTURE_BOUNDS.x + PASTURE_BOUNDS.w ||
-        this.lassoLength > 560
+        this.lassoLength > 620
       ) {
-        this.lassoState = 'RETRACTING';
+        this.shepherdState = 'PULLING';
       }
       return;
     }
 
-    if (this.lassoState === 'RETRACTING') {
-      const retractSpeed = this.caughtSheep ? 460 : 680;
+    if (this.shepherdState === 'PULLING') {
+      const retractSpeed = this.caughtSheep ? 520 : 850;
       this.lassoLength -= retractSpeed * dt;
       if (this.caughtSheep) {
         this.caughtSheep.x = tip.x;
         this.caughtSheep.y = tip.y;
       }
-      if (this.lassoLength <= this.baseLassoLength) {
-        this.lassoLength = this.baseLassoLength;
-        this.lassoState = 'SWINGING';
+      if (this.lassoLength <= 0) {
+        this.lassoLength = 0;
+        this.shepherdState = 'IDLE';
         if (this.caughtSheep) {
           const sheep = this.caughtSheep;
           this.caughtSheep = null;
@@ -246,16 +286,24 @@ export class WarmSheepGame {
     }
   }
 
-  private getLassoTip(): { x: number; y: number } {
+  private getLassoOrigin(): { x: number; y: number } {
     return {
-      x: this.launcherPos.x + Math.sin(this.lassoAngle) * this.lassoLength,
-      y: this.launcherPos.y - Math.cos(this.lassoAngle) * this.lassoLength
+      x: this.shepherdPos.x + this.shepherdFacing * 18,
+      y: this.shepherdPos.y - 16
+    };
+  }
+
+  private getLassoTip(): { x: number; y: number } {
+    const origin = this.getLassoOrigin();
+    return {
+      x: origin.x + this.lassoDirVec.dx * this.lassoLength,
+      y: origin.y + this.lassoDirVec.dy * this.lassoLength
     };
   }
 
   private onSheepCaughtAndReturned(color: SheepColor): void {
-    const sx = this.launcherPos.x;
-    const sy = this.launcherPos.y - 36;
+    const sx = this.shepherdPos.x;
+    const sy = this.shepherdPos.y - 36;
     this.platform.playSfx('shear');
 
     // 爆出白色棉花粒子
@@ -496,9 +544,16 @@ export class WarmSheepGame {
       }
     }
 
-    // 点击屏幕任意位置发射绳圈
-    if (this.lassoState === 'SWINGING') {
-      this.lassoState = 'EXTENDING';
+    // 点击牧场任意位置指哪打哪发射
+    if (this.shepherdState === 'IDLE' && y >= PASTURE_BOUNDS.y - 10 && y <= PASTURE_BOUNDS.y + PASTURE_BOUNDS.h + 10) {
+      this.shepherdFacing = x < this.shepherdPos.x ? -1 : 1;
+      const origin = this.getLassoOrigin();
+      const vx = x - origin.x;
+      const vy = y - origin.y;
+      const len = Math.hypot(vx, vy) || 1;
+      this.lassoDirVec = { dx: vx / len, dy: vy / len };
+      this.lassoLength = 12;
+      this.shepherdState = 'THROWING';
       this.platform.playSfx('prop');
     }
   }
@@ -725,70 +780,65 @@ export class WarmSheepGame {
   }
 
   private drawLauncherAndLasso(ctx: CanvasRenderingContext2D): void {
+    const origin = this.getLassoOrigin();
     const tip = this.getLassoTip();
 
-    // 摆动状态下绘制柔和半透明白色虚线瞄准辅助线
-    if (this.lassoState === 'SWINGING') {
+    // 发射/回拉时绘制手绘麻绳与套索环
+    if (this.shepherdState !== 'IDLE') {
       ctx.save();
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
-      ctx.lineWidth = 2.5;
-      ctx.setLineDash([7, 7]);
+      ctx.strokeStyle = '#C9965B';
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(tip.x, tip.y);
-      ctx.lineTo(
-        this.launcherPos.x + Math.sin(this.lassoAngle) * 440,
-        this.launcherPos.y - Math.cos(this.lassoAngle) * 440
-      );
+      ctx.moveTo(origin.x, origin.y);
+      ctx.lineTo(tip.x, tip.y);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#A6723B';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(tip.x, tip.y, 11, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
 
-    // 麻绳
-    ctx.save();
-    ctx.strokeStyle = '#C9965B';
-    ctx.lineWidth = 4;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(this.launcherPos.x, this.launcherPos.y);
-    ctx.lineTo(tip.x, tip.y);
-    ctx.stroke();
-
-    // 套索环 (Lasso)
-    ctx.strokeStyle = '#A6723B';
-    ctx.lineWidth = 3.5;
-    ctx.beginPath();
-    ctx.arc(tip.x, tip.y, 11, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-
-    // 被套住回拉中的小羊（带轻微左右晃动惊讶动画）
+    // 被套住回拉中的小羊（带惊讶果冻缩放动画）
     if (this.caughtSheep && this.assets) {
       const sprite = this.assets.sheep[COLOR_META[this.caughtSheep.color].sheepIndex];
       if (sprite) {
+        const jiggle = 1 + Math.sin(this.animTime * 28) * 0.12;
         ctx.save();
         ctx.translate(tip.x, tip.y);
-        ctx.rotate(Math.sin(this.animTime * 28) * 0.18);
+        ctx.scale(jiggle, 2 - jiggle);
         ctx.drawImage(sprite as CanvasImageSource, -24, -24, 48, 48);
         ctx.restore();
       }
     }
 
-    // 底部木桩底座
-    ctx.save();
-    ctx.translate(this.launcherPos.x, this.launcherPos.y + 10);
-    ctx.fillStyle = '#B87B44';
-    ctx.strokeStyle = '#6E421D';
-    ctx.lineWidth = 3.5;
-    ctx.beginPath();
-    ctx.roundRect(-28, -14, 56, 36, 12);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#E5B278';
-    ctx.beginPath();
-    ctx.arc(0, -10, 10, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
+    // 底部牧羊小人
+    const poseIdx = this.shepherdState === 'IDLE' ? 0 : this.shepherdState === 'THROWING' ? 1 : 2;
+    const shepherdSprite = this.assets?.shepherd[poseIdx];
+    if (shepherdSprite) {
+      const breath = this.shepherdState === 'IDLE' ? 1 + Math.sin(this.animTime * 3.5) * 0.035 : 1;
+      ctx.save();
+      ctx.translate(this.shepherdPos.x, this.shepherdPos.y);
+      ctx.scale(this.shepherdFacing * breath, 2 - breath);
+      ctx.drawImage(shepherdSprite as CanvasImageSource, -42, -46, 84, 84);
+      ctx.restore();
+    }
+
+    // IDLE 状态下头顶绳圈保持甩动感
+    if (this.shepherdState === 'IDLE') {
+      const swirlX = this.shepherdPos.x + Math.sin(this.animTime * 8) * 14;
+      const swirlY = this.shepherdPos.y - 46 + Math.cos(this.animTime * 8) * 4;
+      ctx.save();
+      ctx.strokeStyle = '#B88246';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(swirlX, swirlY, 15, 6, Math.sin(this.animTime * 4) * 0.25, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   private drawNakedExits(ctx: CanvasRenderingContext2D): void {

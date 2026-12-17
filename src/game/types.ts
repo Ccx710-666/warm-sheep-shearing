@@ -6,7 +6,7 @@ export type SheepColor =
   | 'sky'     // 4: 天空蓝
   | 'red';    // 5: 新春红
 
-export type LassoState = 'SWINGING' | 'EXTENDING' | 'RETRACTING';
+export type ShepherdState = 'IDLE' | 'THROWING' | 'PULLING';
 
 export const SHEEP_COLORS: SheepColor[] = [
   'cream',
@@ -41,6 +41,7 @@ export interface SheepEntity {
   removed: boolean;
   turnTimer: number;
   hopPhase: number;
+  dashTimer: number;
 }
 
 export interface BasketSlot {

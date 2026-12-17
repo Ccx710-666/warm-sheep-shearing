@@ -4,7 +4,6 @@ export interface LevelConfig {
   level: number;
   sheep: SheepEntity[];
   basketQueue: SheepColor[];
-  swingSpeed: number;
   tutorialText?: string;
 }
 
@@ -24,11 +23,20 @@ function shuffle<T>(arr: T[]): T[] {
   return copy;
 }
 
-function createRoamingSheep(id: number, color: SheepColor, speed: number): SheepEntity {
-  const pad = 28;
+function createRoamingSheep(
+  id: number,
+  color: SheepColor,
+  speed: number,
+  yMin: number,
+  yMax: number,
+  horizontalBias = false
+): SheepEntity {
+  const pad = 26;
   const x = PASTURE_BOUNDS.x + pad + Math.random() * (PASTURE_BOUNDS.w - pad * 2);
-  const y = PASTURE_BOUNDS.y + pad + Math.random() * (PASTURE_BOUNDS.h - pad * 2);
-  const angle = Math.random() * Math.PI * 2;
+  const y = yMin + Math.random() * Math.max(10, yMax - yMin);
+  const angle = horizontalBias
+    ? (Math.random() < 0.5 ? 0 : Math.PI) + (Math.random() - 0.5) * 0.45
+    : Math.random() * Math.PI * 2;
   return {
     id,
     x,
@@ -40,32 +48,34 @@ function createRoamingSheep(id: number, color: SheepColor, speed: number): Sheep
     radius: 21,
     removed: false,
     turnTimer: 1.5 + Math.random() * 2.5,
-    hopPhase: Math.random() * Math.PI * 2
+    hopPhase: Math.random() * Math.PI * 2,
+    dashTimer: 0
   };
 }
 
 export function generateLevel1(): LevelConfig {
-  // 奶白6、樱粉3、薄荷绿3 -> 共12只，4个篮子
   const colors = shuffle<SheepColor>([
     'cream', 'cream', 'cream', 'cream', 'cream', 'cream',
     'sakura', 'sakura', 'sakura',
     'mint', 'mint', 'mint'
   ]);
 
-  const sheep = colors.map((c, idx) => createRoamingSheep(idx + 1, c, 28 + Math.random() * 14));
+  const yMin = PASTURE_BOUNDS.y + 30;
+  const yMax = PASTURE_BOUNDS.y + PASTURE_BOUNDS.h - 30;
+  const sheep = colors.map((c, idx) =>
+    createRoamingSheep(idx + 1, c, 25 + Math.random() * 15, yMin, yMax)
+  );
   const basketQueue: SheepColor[] = ['cream', 'sakura', 'mint', 'cream'];
 
   return {
     level: 1,
     sheep,
     basketQueue,
-    swingSpeed: 1.45,
-    tutorialText: '看准时机点击屏幕，甩出绳圈套住目标颜色的小羊！'
+    tutorialText: '点击你想套的小羊，牧羊人就会朝那个方向丢出绳圈！'
   };
 }
 
 export function generateLevel2(): LevelConfig {
-  // 6种颜色各6只，共36只，12个篮子
   const pool: SheepColor[] = [];
   for (const c of SHEEP_COLORS) {
     for (let i = 0; i < 6; i++) pool.push(c);
@@ -76,17 +86,25 @@ export function generateLevel2(): LevelConfig {
     'cream', 'sakura', 'mint', 'caramel', 'sky', 'red'
   ]);
 
-  const fastTargets = new Set([basketQueue[0], basketQueue[1]]);
+  const initialTargets = new Set([basketQueue[0], basketQueue[1]]);
+  const backYMin = PASTURE_BOUNDS.y + 28;
+  const backYMax = PASTURE_BOUNDS.y + PASTURE_BOUNDS.h * 0.56;
+  const frontYMin = PASTURE_BOUNDS.y + PASTURE_BOUNDS.h * 0.52;
+  const frontYMax = PASTURE_BOUNDS.y + PASTURE_BOUNDS.h - 28;
+
   const sheep = colors.map((c, idx) => {
-    // 杂色羊走得更快，容易横穿挡住目标羊
-    const speed = fastTargets.has(c) ? 38 + Math.random() * 22 : 58 + Math.random() * 34;
-    return createRoamingSheep(idx + 1, c, speed);
+    const isTarget = initialTargets.has(c);
+    if (isTarget) {
+      // 目标颜色羊倾向于在中后排游走
+      return createRoamingSheep(idx + 1, c, 36 + Math.random() * 20, backYMin, backYMax, false);
+    }
+    // 非目标杂色羊大量集中在前排通道横向来回巡逻，形成动态“人墙”
+    return createRoamingSheep(idx + 1, c, 55 + Math.random() * 40, frontYMin, frontYMax, true);
   });
 
   return {
     level: 2,
     sheep,
-    basketQueue,
-    swingSpeed: 1.85
+    basketQueue
   };
 }
